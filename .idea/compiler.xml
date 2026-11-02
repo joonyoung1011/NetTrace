@@ -5,6 +5,9 @@
       <module name="NetTrace-code" target="25" />
       <module name="NetTrace-code.main" target="25" />
       <module name="NetTrace-code.test" target="25" />
+      <module name="org.example.NetTrace" target="25" />
+      <module name="org.example.NetTrace.main" target="25" />
+      <module name="org.example.NetTrace.test" target="25" />
     </bytecodeTargetLevel>
   </component>
 </project>

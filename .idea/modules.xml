@@ -3,9 +3,9 @@
   <component name="ProjectModuleManager">
     <modules>
       <module fileurl="file://$PROJECT_DIR$/.idea/NetTrace.iml" filepath="$PROJECT_DIR$/.idea/NetTrace.iml" />
-      <module fileurl="file://$PROJECT_DIR$/NetTrace-code.iml" filepath="$PROJECT_DIR$/NetTrace-code.iml" />
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/NetTrace-code.main.iml" filepath="$PROJECT_DIR$/.idea/modules/NetTrace-code.main.iml" />
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/NetTrace-code.test.iml" filepath="$PROJECT_DIR$/.idea/modules/NetTrace-code.test.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/org.example.NetTrace.iml" filepath="$PROJECT_DIR$/.idea/modules/org.example.NetTrace.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/org.example.NetTrace.main.iml" filepath="$PROJECT_DIR$/.idea/modules/org.example.NetTrace.main.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/org.example.NetTrace.test.iml" filepath="$PROJECT_DIR$/.idea/modules/org.example.NetTrace.test.iml" />
     </modules>
   </component>
 </project>
