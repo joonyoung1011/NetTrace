@@ -1,28 +1,60 @@
 package dev.nettrace
 
+import dev.nettrace.benchmark.BenchmarkAnalyzer
+import dev.nettrace.benchmark.BenchmarkComparator
+import dev.nettrace.benchmark.BenchmarkPrinter
+import dev.nettrace.benchmark.BenchmarkResult
+import dev.nettrace.benchmark.CsvReader
+import dev.nettrace.diagnostics.DiagnosticAnalyzer
+import dev.nettrace.logging.CsvLogger
 import dev.nettrace.monitor.NetworkMeasurement
 import dev.nettrace.monitor.NetworkMonitor
 import dev.nettrace.network.GatewayDetector
-import dev.nettrace.logging.CsvLogger
-import dev.nettrace.benchmark.BenchmarkAnalyzer
-import dev.nettrace.benchmark.BenchmarkPrinter
-import dev.nettrace.benchmark.CsvReader
-
+import java.io.IOException
+import java.nio.file.Path
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.io.IOException
-import java.nio.file.Path
 
 private val timeFormatter =
     DateTimeFormatter.ofPattern("HH:mm:ss")
         .withZone(ZoneId.systemDefault())
 
-fun runMonitor(args: Array<String>) {
+fun main(args: Array<String>) {
+    try {
+        when (args.firstOrNull()) {
+            "monitor" -> runMonitor(args.drop(1))
+            "benchmark" -> runBenchmark(args.drop(1))
+            "compare" -> runComparison(args.drop(1))
+            "diagnose" -> runDiagnostics(args.drop(1))
+            "help", "--help", "-h" -> printHelp()
+            else -> runMonitor(args.toList())
+        }
+    } catch (e: IllegalArgumentException) {
+        System.err.println("Error: ${e.message}")
+    } catch (e: IOException) {
+        System.err.println("File error: ${e.message}")
+    }
+}
+
+private fun runMonitor(args: List<String>) {
+    require(args.size <= 1) {
+        "Usage: monitor [external-host]"
+    }
+
     printBanner()
 
     val externalHost = args.firstOrNull() ?: "1.1.1.1"
+
+    require(
+        externalHost.isNotBlank() &&
+                !externalHost.startsWith("-") &&
+                externalHost.none { it.isWhitespace() }
+    ) {
+        "Invalid external host"
+    }
+
     val gateway = GatewayDetector().detect()
 
     val monitor = NetworkMonitor(
@@ -30,55 +62,168 @@ fun runMonitor(args: Array<String>) {
         externalHost = externalHost
     )
 
-    try {
-        CsvLogger().use { logger ->
+    CsvLogger().use { logger ->
 
-            println("Gateway: ${gateway ?: "Not detected"}")
-            println("External Host: $externalHost")
-            println("Log File: ${logger.file.toAbsolutePath()}")
-            println("Monitoring started. Press Ctrl+C to stop.\n")
+        println("Gateway: ${gateway ?: "Not detected"}")
+        println("External Host: $externalHost")
+        println("Log File: ${logger.file.toAbsolutePath()}")
+        println("Monitoring started. Press Ctrl+C to stop.\n")
 
-            val monitoringThread = Thread.currentThread()
+        val monitoringThread = Thread.currentThread()
+        val runtime = Runtime.getRuntime()
 
-            val shutdownHook = Thread {
-                monitor.stop()
-                monitoringThread.interrupt()
-
-                // Give the monitoring thread time to finish
-                // writing its current measurement.
-                monitoringThread.join(3000)
-
-                logger.close()
-
-                println("\nMonitoring stopped.")
-                println("Log saved: ${logger.file.toAbsolutePath()}")
-            }
-
-            val runtime = Runtime.getRuntime()
-            runtime.addShutdownHook(shutdownHook)
+        val shutdownHook = Thread {
+            monitor.stop()
+            monitoringThread.interrupt()
 
             try {
-                monitor.start { measurement ->
-                    logger.log(measurement)
-                    printMeasurement(measurement)
-                }
+                // Allow the monitoring thread to finish its current
+                // operation before closing the log file.
+                monitoringThread.join(3000)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
             } finally {
-                try {
-                    runtime.removeShutdownHook(shutdownHook)
-                } catch (_: IllegalStateException) {
-                }
+                logger.close()
+            }
+
+            println("\nMonitoring stopped.")
+            println("Log saved: ${logger.file.toAbsolutePath()}")
+        }
+
+        runtime.addShutdownHook(shutdownHook)
+
+        try {
+            monitor.start { measurement ->
+                logger.log(measurement)
+                printMeasurement(measurement)
+            }
+        } finally {
+            try {
+                runtime.removeShutdownHook(shutdownHook)
+            } catch (_: IllegalStateException) {
+                // Shutdown hooks cannot be removed after
+                // JVM shutdown has already started.
             }
         }
-    } catch (e: IOException) {
-        System.err.println("Logging failed: ${e.message}")
     }
 }
 
-private fun printBanner() {
-    println("================================")
-    println("            NetTrace")
-    println("    Network Diagnostic Tool")
-    println("================================")
+private fun runBenchmark(args: List<String>) {
+    require(args.size == 1) {
+        "Usage: benchmark <csv-file>"
+    }
+
+    val results = loadBenchmark(args[0])
+
+    BenchmarkPrinter.print(results)
+}
+
+private fun runComparison(args: List<String>) {
+    require(args.size == 2) {
+        "Usage: compare <first-csv> <second-csv>"
+    }
+
+    // Compare external targets because gateway addresses
+    // may differ between Wi-Fi networks.
+    val first = loadBenchmark(args[0])
+        .singleOrNull { it.target == "EXTERNAL" }
+        ?: throw IllegalArgumentException(
+            "File A must contain one external target"
+        )
+
+    val second = loadBenchmark(args[1])
+        .singleOrNull { it.target == "EXTERNAL" }
+        ?: throw IllegalArgumentException(
+            "File B must contain one external target"
+        )
+
+    val comparisons = BenchmarkComparator().compare(
+        first,
+        second
+    )
+
+    println("\n========== Network Comparison ==========")
+    println("A: ${args[0]}")
+    println("B: ${args[1]}")
+    println("Host: ${first.host}")
+    println("Samples: A=${first.totalSamples}, B=${second.totalSamples}")
+
+    println(
+        "Duration: " +
+                "A=${BenchmarkPrinter.format(first.durationMs / 1000.0)}s, " +
+                "B=${BenchmarkPrinter.format(second.durationMs / 1000.0)}s"
+    )
+
+    println()
+
+    println(
+        String.format(
+            Locale.US,
+            "%-20s %12s %12s %10s",
+            "Metric",
+            "A",
+            "B",
+            "Better"
+        )
+    )
+
+    println("-".repeat(57))
+
+    comparisons.forEach { comparison ->
+        println(
+            String.format(
+                Locale.US,
+                "%-20s %12s %12s %10s",
+                comparison.metric,
+                formatMetric(comparison.first, comparison.unit),
+                formatMetric(comparison.second, comparison.unit),
+                comparison.winner
+            )
+        )
+    }
+
+    println("\nLower values indicate better measured performance.")
+    println("Compare sessions with similar durations and conditions.")
+}
+
+private fun runDiagnostics(args: List<String>) {
+    require(args.size == 1) {
+        "Usage: diagnose <csv-file>"
+    }
+
+    val results = loadBenchmark(args[0])
+    val findings = DiagnosticAnalyzer().analyze(results)
+
+    BenchmarkPrinter.print(results)
+
+    println("\n========== Network Diagnostics ==========")
+
+    findings.forEach { finding ->
+        println("\n[${finding.severity}] ${finding.title}")
+        println(finding.description)
+    }
+
+    println(
+        "\nDiagnostic findings are suggestions, " +
+                "not confirmed causes."
+    )
+}
+
+private fun loadBenchmark(
+    file: String
+): List<BenchmarkResult> {
+    val measurements = CsvReader().read(Path.of(file))
+
+    return BenchmarkAnalyzer().analyze(measurements)
+}
+
+private fun formatMetric(
+    value: Double?,
+    unit: String
+): String {
+    return value?.let {
+        "${BenchmarkPrinter.format(it)} $unit"
+    } ?: "N/A"
 }
 
 private fun printMeasurement(
@@ -99,7 +244,7 @@ private fun printMeasurement(
     } ?: ""
 
     println(
-                "[$time] " +
+        "[$time] " +
                 "${measurement.target.padEnd(8)} | " +
                 "${result.host.padEnd(15)} | " +
                 "${latency.padEnd(10)} | " +
@@ -107,41 +252,46 @@ private fun printMeasurement(
     )
 }
 
-fun main(args: Array<String>) {
-    try {
-        when (args.firstOrNull()) {
-            "benchmark" -> runBenchmark(args.drop(1))
-            "help", "--help", "-h" -> printHelp()
-            else -> runMonitor(args)
-        }
-    } catch (e: IllegalArgumentException) {
-        System.err.println("Error: ${e.message}")
-    } catch (e: IOException) {
-        System.err.println("File error: ${e.message}")
-    }
-}
-
-private fun runBenchmark(args: List<String>) {
-    require(args.size == 1) {
-        "Usage: benchmark <csv-file>"
-    }
-
-    val measurements = CsvReader().read(Path.of(args[0]))
-    val results = BenchmarkAnalyzer().analyze(measurements)
-
-    BenchmarkPrinter.print(results)
+private fun printBanner() {
+    println("================================")
+    println("            NetTrace")
+    println("    Network Diagnostic Tool")
+    println("================================")
 }
 
 private fun printHelp() {
+    printBanner()
+
     println(
         """
-        NetTrace - Network Diagnostic Tool
-
+        
         Usage:
           NetTrace
           NetTrace <external-host>
+          NetTrace monitor [external-host]
           NetTrace benchmark <csv-file>
+          NetTrace compare <first-csv> <second-csv>
+          NetTrace diagnose <csv-file>
           NetTrace help
+
+        Commands:
+          monitor     Monitor network connectivity in real time.
+          benchmark   Calculate statistics from a CSV log.
+          compare     Compare two network monitoring sessions.
+          diagnose    Analyze potential network instability.
+          help        Display available commands.
+
+        Default Configuration:
+          External Host: 1.1.1.1
+          Target Interval: 1000 ms
+          Latency Threshold: 100 ms
+          Log Directory: logs/
+
+        Examples:
+          NetTrace monitor 8.8.8.8
+          NetTrace benchmark logs/session.csv
+          NetTrace compare logs/network-a.csv logs/network-b.csv
+          NetTrace diagnose logs/session.csv
         """.trimIndent()
     )
 }
