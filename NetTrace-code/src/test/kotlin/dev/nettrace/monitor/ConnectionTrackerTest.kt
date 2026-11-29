@@ -1,5 +1,7 @@
-package dev.nettrace.monitor
+package dev.dev.nettrace.monitor
 
+import dev.nettrace.monitor.ConnectionTracker
+import dev.nettrace.monitor.NetworkEvent
 import dev.nettrace.network.PingResult
 import kotlin.test.*
 

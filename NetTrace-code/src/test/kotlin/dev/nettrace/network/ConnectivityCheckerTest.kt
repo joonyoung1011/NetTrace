@@ -1,5 +1,6 @@
-package dev.nettrace.network
+package dev.dev.nettrace.network
 
+import dev.nettrace.network.ConnectivityChecker
 import kotlin.test.*
 
 class ConnectivityCheckerTest {
