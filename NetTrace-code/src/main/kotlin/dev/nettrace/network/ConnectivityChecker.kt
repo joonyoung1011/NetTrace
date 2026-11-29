@@ -2,7 +2,15 @@ package dev.nettrace.network
 
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+/*
+joonyoungseo@wayggstars-MacBook-Pro NetTrace-code % /sbin/ping -n -c 1 -W 2000 1.1.1.1
+PING 1.1.1.1 (1.1.1.1): 56 data bytes
+64 bytes from 1.1.1.1: icmp_seq=0 ttl=53 time=14.087 ms
 
+--- 1.1.1.1 ping statistics ---
+1 packets transmitted, 1 packets received, 0.0% packet loss
+round-trip min/avg/max/stddev = 14.087/14.087/14.087/0.000 ms
+ */
 class ConnectivityChecker(
     private val timeoutMs: Long = 2000
 ) {
