@@ -14,6 +14,9 @@ destination: default
  recvpipe  sendpipe  ssthresh  rtt,msec    rttvar  hopcount      mtu     expire
        0         0         0         0         0         0      1500         0
  */
+
+// Detect the default gateway dynamically instead of assuming
+// that every network uses the same router address.
 class GatewayDetector {
 
     fun detect(): String? {
@@ -24,10 +27,12 @@ class GatewayDetector {
             process = ProcessBuilder("/sbin/route", "-n", "get", "default")
                 .redirectErrorStream(true)
                 .apply {
+                    // Keep command output consistent across system locales.
                     environment()["LC_ALL"] = "C"
                 }
                 .start()
 
+            // Prevent an unresponsive system command from blocking NetTrace.
             if (!process.waitFor(3, TimeUnit.SECONDS)) {
                 null
             } else if (process.exitValue() != 0) {
@@ -60,6 +65,8 @@ class GatewayDetector {
     }
 
     companion object {
+        // Match the gateway field independently of indentation
+        // and the ordering of other routing information.
         private val GATEWAY_REGEX = Regex("""(?m)^[ \t]*gateway:[ \t]*(\S+)""")
     }
 

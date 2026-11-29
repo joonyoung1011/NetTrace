@@ -21,11 +21,11 @@ class ConnectivityChecker(
         }
     }
 
+    // Use the native macOS ping utility because Java's reachability API
+    // does not directly provide ICMP round-trip latency.
     fun check(host: String): PingResult {
         require(
-            host.isNotBlank() &&
-                    !host.startsWith("-") &&
-                    host.none { it.isWhitespace() }
+            host.isNotBlank() && !host.startsWith("-") && host.none { it.isWhitespace() }
         ) {
             "Invalid host"
         }
@@ -41,9 +41,11 @@ class ConnectivityChecker(
                 host
             )
                 .redirectErrorStream(true)
-                .apply { environment()["LC_ALL"] = "C" }
+                .apply { environment()["LC_ALL"] = "C" }// Force consistent English output so latency parsing is locale-independent.
                 .start()
 
+            // Allow additional time for process startup and termination
+            // while preventing an unresponsive ping process from blocking monitoring.
             if (!process.waitFor(timeoutMs + 1000, TimeUnit.MILLISECONDS)) {
                 failure(host, "Request timed out")
             } else {
