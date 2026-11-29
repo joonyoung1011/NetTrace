@@ -1,13 +1,22 @@
+# Gradle
 .gradle/
 build/
 .kotlin/
+
+# IntelliJ IDEA
 .idea/
 *.iml
 out/
+
+# macOS
 .DS_Store
+
+# Runtime data
 logs/
 data/
 reports/
 *.log
+
+# Local configuration
 .env
 local.properties
