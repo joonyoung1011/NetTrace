@@ -300,7 +300,7 @@ Benchmarking uses recorded CSV sessions instead of requiring a separate measurem
 - [x] Wi-Fi benchmarking
 - [x] Network comparison and basic diagnostics
 - [x] Final MVP testing and stabilization
-- [ ] Fresh-clone verification
+- [x] Fresh-clone verification
 
 ### Schedule — Additional Features
 
