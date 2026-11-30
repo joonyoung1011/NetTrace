@@ -15,6 +15,8 @@ repositories {
 dependencies {
     testImplementation(kotlin("test-junit5"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+
+    implementation("com.google.code.gson:gson:2.13.2")
 }
 
 kotlin {
