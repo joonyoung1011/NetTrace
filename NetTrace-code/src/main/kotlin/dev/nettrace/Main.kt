@@ -10,36 +10,35 @@ import dev.nettrace.logging.CsvLogger
 import dev.nettrace.monitor.NetworkMeasurement
 import dev.nettrace.monitor.NetworkMonitor
 import dev.nettrace.network.GatewayDetector
-
+import dev.nettrace.wifi.WifiInfo
+import dev.nettrace.wifi.WifiInfoCollector
+import dev.nettrace.wifi.WifiMetadataStore
 import java.io.IOException
 import java.nio.file.Path
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-
 import kotlin.system.exitProcess
 
-private val timeFormatter =
-    DateTimeFormatter.ofPattern("HH:mm:ss")
-        .withZone(ZoneId.systemDefault())
+private val timeFormatter = DateTimeFormatter
+    .ofPattern("HH:mm:ss")
+    .withZone(ZoneId.systemDefault())
 
 fun main(args: Array<String>) {
     try {
         when (args.firstOrNull()) {
             null -> runMonitor(emptyList())
-
             "monitor" -> runMonitor(args.drop(1))
             "benchmark" -> runBenchmark(args.drop(1))
             "compare" -> runComparison(args.drop(1))
             "diagnose" -> runDiagnostics(args.drop(1))
             "help", "--help", "-h" -> printHelp()
 
-            else -> {
-                throw IllegalArgumentException(
-                    "Unknown command: ${args.first()}. Use 'help' for available commands."
-                )
-            }
+            else -> throw IllegalArgumentException(
+                "Unknown command: ${args.first()}. " +
+                        "Use 'help' for available commands."
+            )
         }
     } catch (e: IllegalArgumentException) {
         System.err.println("Error: ${e.message}")
@@ -67,6 +66,9 @@ private fun runMonitor(args: List<String>) {
 
     printBanner()
 
+    println("Collecting Wi-Fi information...")
+
+    val wifiInfo = WifiInfoCollector().collect()
     val gateway = GatewayDetector().detect()
 
     val monitor = NetworkMonitor(
@@ -75,7 +77,10 @@ private fun runMonitor(args: List<String>) {
     )
 
     CsvLogger().use { logger ->
-        println("Gateway: ${gateway ?: "Not detected"}")
+        printWifiInfo(wifiInfo)
+        saveWifiMetadata(logger.file, wifiInfo)
+
+        println("\nGateway: ${gateway ?: "Not detected"}")
         println("External Host: $externalHost")
         println("Log File: ${logger.file.toAbsolutePath()}")
         println("Monitoring started. Press Ctrl+C to stop.\n")
@@ -90,7 +95,7 @@ private fun runMonitor(args: List<String>) {
             // Allow the monitoring thread to finish before JVM shutdown.
             try {
                 monitoringThread.join(5000)
-            } catch (e: InterruptedException) {
+            } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             }
 
@@ -114,6 +119,7 @@ private fun runMonitor(args: List<String>) {
         }
     }
 }
+
 private fun runBenchmark(args: List<String>) {
     require(args.size == 1) {
         "Usage: benchmark <csv-file>"
@@ -121,6 +127,7 @@ private fun runBenchmark(args: List<String>) {
 
     val results = loadBenchmark(args[0])
 
+    printWifiInfo(loadWifiMetadata(args[0]))
     BenchmarkPrinter.print(results)
 }
 
@@ -129,8 +136,7 @@ private fun runComparison(args: List<String>) {
         "Usage: compare <first-csv> <second-csv>"
     }
 
-    // Compare external targets because gateway addresses
-    // may differ between Wi-Fi networks.
+    // Gateway addresses may differ between networks.
     val first = loadBenchmark(args[0])
         .singleOrNull { it.target == "EXTERNAL" }
         ?: throw IllegalArgumentException(
@@ -143,16 +149,25 @@ private fun runComparison(args: List<String>) {
             "File B must contain one external target"
         )
 
-    val comparisons = BenchmarkComparator().compare(
-        first,
-        second
-    )
+    val comparisons = BenchmarkComparator()
+        .compare(first, second)
+
+    val firstWifi = loadWifiMetadata(args[0])
+    val secondWifi = loadWifiMetadata(args[1])
 
     println("\n========== Network Comparison ==========")
+
     println("A: ${args[0]}")
     println("B: ${args[1]}")
     println("Host: ${first.host}")
-    println("Samples: A=${first.totalSamples}, B=${second.totalSamples}")
+
+    println("Network A: ${formatWifiSummary(firstWifi)}")
+    println("Network B: ${formatWifiSummary(secondWifi)}")
+
+    println(
+        "Samples: A=${first.totalSamples}, " +
+                "B=${second.totalSamples}"
+    )
 
     println(
         "Duration: " +
@@ -200,6 +215,7 @@ private fun runDiagnostics(args: List<String>) {
     val results = loadBenchmark(args[0])
     val findings = DiagnosticAnalyzer().analyze(results)
 
+    printWifiInfo(loadWifiMetadata(args[0]))
     BenchmarkPrinter.print(results)
 
     println("\n========== Network Diagnostics ==========")
@@ -209,32 +225,102 @@ private fun runDiagnostics(args: List<String>) {
         println(finding.description)
     }
 
-    println(
-        "\nDiagnostic findings are suggestions, " +
-                "not confirmed causes."
-    )
+    println("\nDiagnostic findings are suggestions, not confirmed causes.")
 }
 
-private fun loadBenchmark(
-    file: String
-): List<BenchmarkResult> {
+private fun loadBenchmark(file: String): List<BenchmarkResult> {
     val measurements = CsvReader().read(Path.of(file))
 
     return BenchmarkAnalyzer().analyze(measurements)
 }
 
-private fun formatMetric(
-    value: Double?,
-    unit: String
-): String {
+private fun saveWifiMetadata(csvFile: Path, info: WifiInfo?) {
+    if (info == null) {
+        return
+    }
+
+    try {
+        val metadataFile = WifiMetadataStore().save(csvFile, info)
+
+        println("Metadata File: ${metadataFile.toAbsolutePath()}")
+    } catch (e: IOException) {
+        // Optional metadata must not prevent connectivity monitoring.
+        System.err.println(
+            "Unable to save Wi-Fi metadata: ${e.message}"
+        )
+    }
+}
+
+private fun loadWifiMetadata(file: String): WifiInfo? {
+    val path = Path.of(file)
+
+    if (!path.fileName.toString().endsWith(".csv")) {
+        return null
+    }
+
+    return WifiMetadataStore().load(path)
+}
+
+private fun printWifiInfo(info: WifiInfo?) {
+    println("\n========== Wi-Fi Information ==========")
+
+    if (info == null) {
+        println("Wi-Fi information unavailable.")
+        return
+    }
+
+    val status = when (info.connected) {
+        true -> "Connected"
+        false -> "Disconnected"
+        null -> "Unknown"
+    }
+
+    println("Captured At     : ${Instant.ofEpochMilli(info.timestampMill)}")
+    println("Interface       : ${info.interfaceName}")
+    println("Status          : $status")
+    println("SSID            : ${info.ssid ?: "N/A"}")
+    println("BSSID           : ${info.bssid ?: "N/A"}")
+    println("PHY Mode        : ${info.phyMode ?: "N/A"}")
+    println("Channel         : ${info.channel ?: "N/A"}")
+    println("Frequency Band  : ${info.frequencyBand ?: "N/A"}")
+    println("Channel Width   : ${formatValue(info.channelWidthMHz, "MHz")}")
+    println("Signal Strength : ${formatValue(info.rssiDbm, "dBm")}")
+    println("Noise Level     : ${formatValue(info.noiseDbm, "dBm")}")
+    println("SNR             : ${formatValue(info.snrDb, "dB")}")
+    println("Transmit Rate   : ${formatValue(info.transmitRateMbps, "Mbps")}")
+    println("MCS Index       : ${info.mcsIndex ?: "N/A"}")
+    println("Security        : ${info.security ?: "N/A"}")
+    println("Country Code    : ${info.countryCode ?: "N/A"}")
+}
+
+private fun formatWifiSummary(info: WifiInfo?): String {
+    if (info == null) {
+        return "Wi-Fi information unavailable"
+    }
+
+    if (info.connected == false) {
+        return "${info.interfaceName} | Disconnected"
+    }
+
+    val ssid = info.ssid ?: "Unknown SSID"
+    val band = info.frequencyBand ?: "Unknown band"
+    val signal = formatValue(info.rssiDbm, "dBm")
+    val channel = info.channel ?: "N/A"
+
+    return "$ssid | $band | Channel: $channel | RSSI: $signal"
+}
+
+private fun formatValue(value: Number?, unit: String): String {
+    return value?.let { "$it $unit" } ?: "N/A"
+}
+
+private fun formatMetric(value: Double?, unit: String): String {
     return value?.let {
         "${BenchmarkPrinter.format(it)} $unit"
     } ?: "N/A"
 }
 
-private fun printMeasurement(
-    measurement: NetworkMeasurement
-) {
+private fun printMeasurement(measurement: NetworkMeasurement) {
     val result = measurement.result
 
     val time = timeFormatter.format(
@@ -270,7 +356,6 @@ private fun printHelp() {
 
     println(
         """
-
         Usage:
           NetTrace
           NetTrace monitor [external-host]
@@ -292,6 +377,13 @@ private fun printHelp() {
           Probe Timeout: 2000 ms
           Latency Threshold: 100 ms
           Log Directory: logs/
+          Wi-Fi Collection: Enabled
+
+        Wi-Fi Information:
+          Collected automatically at the beginning of each session.
+          Stored separately in a .wifi.json metadata file.
+          Unavailable or restricted fields are displayed as N/A.
+          Existing CSV logs remain supported.
 
         Examples:
           NetTrace monitor 8.8.8.8

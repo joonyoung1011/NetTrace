@@ -287,6 +287,9 @@ Benchmarking uses recorded CSV sessions instead of requiring a separate measurem
 - Connection recovery events take priority over latency spike events.
 - Diagnostic results suggest possible causes rather than confirm them.
 - Network bandwidth and throughput are not measured.
+- macOS privacy restrictions may prevent access to SSID and BSSID.
+- Wi-Fi information is collected only at the beginning of each monitoring session.
+- Wi-Fi information may not represent the active routing interface.
 
 ## Roadmap
 
@@ -304,11 +307,19 @@ Benchmarking uses recorded CSV sessions instead of requiring a separate measurem
 
 ### Schedule — Additional Features
 
-- [ ] **Automatic Wi-Fi Information Collection:** Collect SSID, signal strength, frequency band, and access point information.
+- [x] **Automatic Wi-Fi Information Collection:** Collect SSID, signal strength, frequency band, and access point information.
 - [ ] **Advanced Network Diagnostics:** Provide more detailed analysis of potential network problems.
 - [ ] **GUI:** Build a desktop dashboard to visualize network performance.
 
 Additional features will be developed on separate feature branches before being merged into `main`.
+
+### Wi-Fi Information Collection
+
+- Automatically detects the wireless network interface.
+- Collects signal strength, noise, SNR, channel, frequency band, and transmit rate.
+- Stores Wi-Fi snapshots in separate `.wifi.json` files.
+- Displays wireless information in benchmark, comparison, and diagnostic results.
+- Supports existing CSV logs without metadata.
 
 ## Project Documentation
 
@@ -374,3 +385,6 @@ man system_profiler
 - [JUnit 5 User Guide](https://junit.org/junit5/docs/current/user-guide/)
 - [Markdown.kr (Korean)](https://markdown.kr/guide.php)
 - [Markdown Writing Guide (English)](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax)
+- [AI Usage ChatGPT(Network/Wifi bash command + saving method efficiency)](https://chatgpt.com/share/6b0cd9f7-2354-83ea-b5de-a3338a9d2424)
+- [AI Usage ChatGPT(UI Design)](https://chatgpt.com/share/6b0cdc7f-2954-83ea-b6e2-e51f427be15a)
+- 
