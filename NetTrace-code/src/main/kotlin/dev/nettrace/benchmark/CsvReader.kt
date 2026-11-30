@@ -32,29 +32,52 @@ class CsvReader {
         }
     }
 
-    private fun parseMeasurement(
-        fields: List<String>
-    ): NetworkMeasurement {
-
+    private fun parseMeasurement(fields: List<String>): NetworkMeasurement {
         require(fields.size == 8) {
             "Expected 8 CSV fields"
         }
 
+        val timestamp = Instant.parse(fields[0]).toEpochMilli()
+        val target = fields[1]
+        val host = fields[2]
+        val reachable = fields[3].toBooleanStrict()
+        val latency = fields[4].takeIf { it.isNotEmpty() }?.toDouble()
+        val event = NetworkEvent.valueOf(fields[5])
+        val outageDuration = fields[6].takeIf { it.isNotEmpty() }?.toLong()
+        val error = fields[7].takeIf { it.isNotEmpty() }
+
+        require(target == "GATEWAY" || target == "EXTERNAL") {
+            "Invalid target type: $target"
+        }
+
+        require(host.isNotBlank()) {
+            "Host cannot be empty"
+        }
+
+        require(latency == null || (latency.isFinite() && latency >= 0)) {
+            "Latency must be finite and non-negative"
+        }
+
+        // Failed probes must not contribute to latency statistics.
+        require(reachable == (latency != null)) {
+            "Reachability and latency values are inconsistent"
+        }
+
+        require(outageDuration == null || outageDuration >= 0) {
+            "Outage duration cannot be negative"
+        }
+
         return NetworkMeasurement(
-            target = fields[1],
+            target = target,
             result = PingResult(
-                host = fields[2],
-                reachable = fields[3].toBooleanStrict(),
-                latencyMs = fields[4]
-                    .takeIf { it.isNotEmpty() }
-                    ?.toDouble(),
-                timestampMill = Instant.parse(fields[0]).toEpochMilli(),
-                error = fields[7].takeIf { it.isNotEmpty() }
+                host = host,
+                reachable = reachable,
+                latencyMs = latency,
+                timestampMill = timestamp,
+                error = error
             ),
-            event = NetworkEvent.valueOf(fields[5]),
-            outageDurationMs = fields[6]
-                .takeIf { it.isNotEmpty() }
-                ?.toLong()
+            event = event,
+            outageDurationMs = outageDuration
         )
     }
 

@@ -16,7 +16,7 @@ NetTrace helps users investigate these problems by monitoring network connectivi
 
 2. **Connection Failure Detection**
    - Detect connection failures, timeouts, and latency spikes.
-   - Track connection recovery and outage duration.
+   - Track connection recovery and estimated outage duration.
 
 3. **Network Event Logging**
    - Record timestamped network measurements.
@@ -34,7 +34,7 @@ NetTrace helps users investigate these problems by monitoring network connectivi
 - Git
 - Internet access for the initial build
 
-Gradle Wrapper is included. IntelliJ IDEA is encouraged.
+Gradle Wrapper is included. IntelliJ IDEA is optional.
 
 ## Installation
 
@@ -77,6 +77,8 @@ Press `Ctrl+C` to stop monitoring. Measurements are automatically saved in the `
 
 Both sessions must use the same external host.
 
+For meaningful comparisons, use similar monitoring durations and network conditions.
+
 ### Network Diagnostics
 
 ```bash
@@ -104,16 +106,30 @@ Replace the example CSV filenames with actual files generated during monitoring.
 ## Example Output
 
 ```text
-(My Test case)
-
+================================
+            NetTrace
+    Network Diagnostic Tool
+================================
 Gateway: 100.70.48.1
 External Host: 1.1.1.1
 
-[15:27:41] GATEWAY  | 100.70.48.1 | 51.19 ms  | NORMAL
-[15:27:41] EXTERNAL | 1.1.1.1     | 60.55 ms  | NORMAL
-[15:27:42] GATEWAY  | 100.70.48.1 | 93.37 ms  | NORMAL
-[15:27:42] EXTERNAL | 1.1.1.1     | 102.69 ms | LATENCY_SPIKE
+[20:24:44] GATEWAY  | 100.70.48.1 | 3.70 ms   | NORMAL
+[20:24:44] EXTERNAL | 1.1.1.1     | 13.78 ms  | NORMAL
+[20:24:45] GATEWAY  | 100.70.48.1 | 77.74 ms  | NORMAL
+[20:24:45] EXTERNAL | 1.1.1.1     | 85.91 ms  | NORMAL
+[20:24:46] GATEWAY  | 100.70.48.1 | 107.79 ms | LATENCY_SPIKE
+[20:24:46] EXTERNAL | 1.1.1.1     | 115.97 ms | LATENCY_SPIKE
 ```
+
+### Network Events
+
+| Event | Description |
+| --- | --- |
+| `NORMAL` | Successful probe below the latency threshold |
+| `LATENCY_SPIKE` | Latency reaches or exceeds the configured threshold |
+| `CONNECTION_LOST` | First failed probe |
+| `CONNECTION_DOWN` | Continued probe failures |
+| `CONNECTION_RESTORED` | First successful probe after a failure |
 
 ## Technology Stack
 
@@ -139,6 +155,15 @@ src/main/kotlin/dev/nettrace/
 ├── benchmark/
 └── diagnostics/
 ```
+
+| Package | Responsibility |
+| --- | --- |
+| `network` | Connectivity checks and gateway detection |
+| `monitor` | Continuous monitoring and network event tracking |
+| `logging` | CSV session logging |
+| `benchmark` | CSV reading, statistical analysis, and comparison |
+| `diagnostics` | Network diagnostic suggestions |
+
 ## Testing
 
 Run automated tests:
@@ -155,7 +180,7 @@ Run a complete build:
 
 ### Testing Strategy
 
-Unit tests focus on individual components, while integration testing verifies the complete workflow from network monitoring to benchmark analysis.
+Unit tests focus on individual components, while manual integration testing verifies the complete workflow from network monitoring to benchmark analysis.
 
 The testing plan includes:
 
@@ -190,6 +215,49 @@ Gateway and external latency often increased around the same time. Several incre
 
 This demonstrates that a network can remain connected while experiencing unstable latency. However, additional measurements are needed to determine the exact cause.
 
+### Connection Failure and Recovery Test
+
+A manual network disconnection and reconnection test was performed.
+
+NetTrace successfully detected:
+
+- Connection loss.
+- Continued connection failures.
+- Connection recovery.
+- Estimated outage duration.
+- Latency spikes after reconnection.
+
+```text
+[20:24:37] EXTERNAL | 1.1.1.1 | N/A      | CONNECTION_LOST
+[20:24:40] EXTERNAL | 1.1.1.1 | N/A      | CONNECTION_DOWN
+[20:24:43] EXTERNAL | 1.1.1.1 | N/A      | CONNECTION_DOWN
+[20:24:43] EXTERNAL | 1.1.1.1 | 39.07 ms | CONNECTION_RESTORED
+[20:24:44] EXTERNAL | 1.1.1.1 | 13.78 ms | NORMAL
+```
+
+Both gateway and external monitoring continued without crashing.
+
+| Metric | Gateway | External |
+| --- | ---: | ---: |
+| First Observed Outage Duration | 6.079 s | 6.090 s |
+| Maximum Observed Recovery Latency | 683.58 ms | 694.24 ms |
+
+Outage duration is an estimate based on observed probe results.
+
+### Edge Case Testing
+
+| Test | Result |
+| --- | --- |
+| Unreachable external host | Passed |
+| 100% external probe failure | Passed |
+| Missing latency values in failed probes | Passed |
+| Identical session comparison | Passed |
+| Different external host comparison rejection | Passed |
+| Network disconnection and recovery | Passed |
+| CSV preservation after Ctrl+C | Passed |
+
+When all probes fail, unavailable latency statistics are displayed as `N/A` instead of zero.
+
 ## Changes from Initial Plan
 
 The original project goal remains unchanged.
@@ -198,11 +266,25 @@ During development, the benchmarking feature was expanded to include P95 and P99
 
 Benchmarking uses recorded CSV sessions instead of requiring a separate measurement process.
 
+## Development Challenges
+
+| Challenge | Solution |
+| --- | --- |
+| Probe execution delays | Concurrent gateway and external probes |
+| Incorrect command handling | Explicit CLI command dispatch |
+| Invalid CSV data | Input validation and descriptive error messages |
+| Monitoring interruption | Shutdown hooks and automatic resource cleanup |
+| GitHub authentication failure | Corrected GitHub CLI account configuration |
+| Unnecessary tracked files | Updated `.gitignore` |
+
 ## Limitations
 
 - Currently supports macOS only.
 - ICMP probe failures do not always indicate internet outages.
 - Monitoring intervals may vary depending on probe execution time.
+- The default gateway is detected at the beginning of each monitoring session.
+- Outage duration is estimated from the first observed probe failure.
+- Connection recovery events take priority over latency spike events.
 - Diagnostic results suggest possible causes rather than confirm them.
 - Network bandwidth and throughput are not measured.
 
@@ -217,7 +299,7 @@ Benchmarking uses recorded CSV sessions instead of requiring a separate measurem
 - [x] CSV logging
 - [x] Wi-Fi benchmarking
 - [x] Network comparison and basic diagnostics
-- [ ] Final MVP testing and stabilization
+- [x] Final MVP testing and stabilization
 - [ ] Fresh-clone verification
 
 ### Schedule — Additional Features
@@ -245,8 +327,13 @@ Purdue University — CS 19300
 
 ### macOS Networking Commands
 
+Currently used:
+
 - `ping(8)` — ICMP connectivity checks and round-trip latency measurements.
 - `route(8)` — Default gateway detection and routing information.
+
+References for planned Wi-Fi information collection:
+
 - `networksetup(8)` — Network interface and Wi-Fi configuration.
 - `system_profiler(8)` — System and wireless network information.
 
@@ -269,6 +356,8 @@ networksetup -getairportnetwork en0
 system_profiler SPAirPortDataType
 ```
 
+Some wireless information may be restricted by macOS privacy settings.
+
 ### Documentation
 
 The macOS manual pages can be accessed directly from the terminal:
@@ -281,7 +370,7 @@ man system_profiler
 ```
 
 - [Apple macOS Terminal User Guide](https://support.apple.com/guide/terminal/welcome/mac)
-- [Java ProcessBuilder Documentation](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessBuilder.html)
+- [Java ProcessBuilder Documentation](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/ProcessBuilder.html)
 - [JUnit 5 User Guide](https://junit.org/junit5/docs/current/user-guide/)
 - [Markdown.kr (Korean)](https://markdown.kr/guide.php)
-- [Markdown Writing Guide(English)](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax)
+- [Markdown Writing Guide (English)](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax)

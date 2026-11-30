@@ -10,12 +10,15 @@ import dev.nettrace.logging.CsvLogger
 import dev.nettrace.monitor.NetworkMeasurement
 import dev.nettrace.monitor.NetworkMonitor
 import dev.nettrace.network.GatewayDetector
+
 import java.io.IOException
 import java.nio.file.Path
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+import kotlin.system.exitProcess
 
 private val timeFormatter =
     DateTimeFormatter.ofPattern("HH:mm:ss")
@@ -24,17 +27,26 @@ private val timeFormatter =
 fun main(args: Array<String>) {
     try {
         when (args.firstOrNull()) {
+            null -> runMonitor(emptyList())
+
             "monitor" -> runMonitor(args.drop(1))
             "benchmark" -> runBenchmark(args.drop(1))
             "compare" -> runComparison(args.drop(1))
             "diagnose" -> runDiagnostics(args.drop(1))
             "help", "--help", "-h" -> printHelp()
-            else -> runMonitor(args.toList())
+
+            else -> {
+                throw IllegalArgumentException(
+                    "Unknown command: ${args.first()}. Use 'help' for available commands."
+                )
+            }
         }
     } catch (e: IllegalArgumentException) {
         System.err.println("Error: ${e.message}")
+        exitProcess(1)
     } catch (e: IOException) {
         System.err.println("File error: ${e.message}")
+        exitProcess(1)
     }
 }
 
@@ -42,8 +54,6 @@ private fun runMonitor(args: List<String>) {
     require(args.size <= 1) {
         "Usage: monitor [external-host]"
     }
-
-    printBanner()
 
     val externalHost = args.firstOrNull() ?: "1.1.1.1"
 
@@ -55,6 +65,8 @@ private fun runMonitor(args: List<String>) {
         "Invalid external host"
     }
 
+    printBanner()
+
     val gateway = GatewayDetector().detect()
 
     val monitor = NetworkMonitor(
@@ -63,7 +75,6 @@ private fun runMonitor(args: List<String>) {
     )
 
     CsvLogger().use { logger ->
-
         println("Gateway: ${gateway ?: "Not detected"}")
         println("External Host: $externalHost")
         println("Log File: ${logger.file.toAbsolutePath()}")
@@ -76,14 +87,11 @@ private fun runMonitor(args: List<String>) {
             monitor.stop()
             monitoringThread.interrupt()
 
+            // Allow the monitoring thread to finish before JVM shutdown.
             try {
-                // Allow the monitoring thread to finish its current
-                // operation before closing the log file.
-                monitoringThread.join(3000)
+                monitoringThread.join(5000)
             } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
-            } finally {
-                logger.close()
             }
 
             println("\nMonitoring stopped.")
@@ -101,13 +109,11 @@ private fun runMonitor(args: List<String>) {
             try {
                 runtime.removeShutdownHook(shutdownHook)
             } catch (_: IllegalStateException) {
-                // Shutdown hooks cannot be removed after
-                // JVM shutdown has already started.
+                // JVM shutdown is already in progress.
             }
         }
     }
 }
-
 private fun runBenchmark(args: List<String>) {
     require(args.size == 1) {
         "Usage: benchmark <csv-file>"
@@ -264,10 +270,9 @@ private fun printHelp() {
 
     println(
         """
-        
+
         Usage:
           NetTrace
-          NetTrace <external-host>
           NetTrace monitor [external-host]
           NetTrace benchmark <csv-file>
           NetTrace compare <first-csv> <second-csv>
@@ -284,6 +289,7 @@ private fun printHelp() {
         Default Configuration:
           External Host: 1.1.1.1
           Target Interval: 1000 ms
+          Probe Timeout: 2000 ms
           Latency Threshold: 100 ms
           Log Directory: logs/
 

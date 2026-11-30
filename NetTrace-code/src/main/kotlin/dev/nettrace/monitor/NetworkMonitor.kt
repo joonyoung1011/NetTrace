@@ -85,6 +85,13 @@ class NetworkMonitor(
         } finally {
             running = false
             executor.shutdownNow()
+
+            try {
+                // Allow interrupted probe workers to release their processes.
+                executor.awaitTermination(2, TimeUnit.SECONDS)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
         }
     }
 
